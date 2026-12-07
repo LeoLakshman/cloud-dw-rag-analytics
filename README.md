@@ -155,7 +155,13 @@ Try asking:
 - *"Which records were quarantined in audit_dq_rejections?"*
 - *"How is SCD Type 2 tracked on dim_customer?"*
 
-### 4. Run the Automated `pytest` Suite
+### 4. One-Click Deploy to Render (`render.yaml` Blueprint)
+
+1. Connect this repository on the [Render Dashboard](https://dashboard.render.com/blueprints) and click **New Blueprint Instance**.
+2. Render builds the container from `Dockerfile`, runs `python run_pipeline.py --local-mode` on startup to populate DuckDB + Tableau exports + the TF-IDF RAG index, and exposes the Streamlit UI on `$PORT`.
+3. *(Optional)* Add `GEMINI_API_KEY` or `OPENAI_API_KEY` in Render environment variables if you want LLM-synthesized SQL instead of the built-in schema-grounded synthesizer.
+
+### 5. Run the Automated `pytest` Suite
 
 ```bash
 pytest --cov=ingestion --cov=warehouse --cov=rag_assistant --cov-report=term-missing
