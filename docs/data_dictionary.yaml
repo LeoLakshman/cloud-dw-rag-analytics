@@ -1,0 +1,152 @@
+warehouse: PHARMA_COMMERCIAL_DW
+schemas:
+  - RAW_LANDING
+  - STAGING
+  - ANALYTICS_DW
+  - AUDIT
+
+tables:
+  analytics_dw.fact_commercial_orders:
+    grain: One row per deduplicated commercial pharmaceutical order (order_id).
+    cluster_by: "(order_date_key, customer_sk)"
+    description: >
+      Central fact table tracking commercial pharma order volume, gross WAC amount,
+      rebate discounts, net order revenue, billing reconciliation status, and cold-chain
+      shipment lead times. Joins point-in-time SCD Type 2 customer and product surrogate keys.
+    columns:
+      order_sk: "BIGINT PK - Surrogate key generated during ELT load."
+      order_id: "VARCHAR UNIQUE - Natural business order identifier (e.g., ORD-10001)."
+      order_date_key: "INTEGER FK -> dim_date.date_key (YYYYMMDD)."
+      ship_date_key: "INTEGER FK -> dim_date.date_key (YYYYMMDD)."
+      customer_sk: "BIGINT FK -> dim_customer.customer_sk (point-in-time SCD Type 2 key)."
+      product_sk: "BIGINT FK -> dim_product.product_sk (point-in-time SCD Type 2 key)."
+      quantity: "INTEGER - Units ordered (must be > 0; non-positive rows are quarantined)."
+      gross_amount: "DECIMAL(14,2) - Gross order value before rebates."
+      rebate_discount: "DECIMAL(14,2) - Contractual wholesaler/PBM rebate deduction from stg_billing."
+      net_order_revenue: "DECIMAL(14,2) - Computed as gross_amount - COALESCE(rebate_discount, 0)."
+      billing_status: "VARCHAR - Settled, Invoiced, Disputed, or Unbilled."
+      shipment_status: "VARCHAR - Delivered, Delayed, or Pending."
+      carrier: "VARCHAR - Cold-chain logistics carrier (FedEx Custom Critical, UPS Healthcare, etc.)."
+      lead_time_days: "INTEGER - Days elapsed between order_date and delivery_date."
+      is_on_time: "BOOLEAN - True when lead_time_days <= promised_days."
+      source_system: "VARCHAR - Upstream source (SAP_ERP, EDI_850, VEEVA_CRM)."
+
+  analytics_dw.dim_customer:
+    grain: One row per customer version (customer_id + effective_from).
+    scd_type: "Type 2"
+    cluster_by: "(customer_id, is_current)"
+    description: >
+      Commercial account dimension (Wholesalers, Hospital Systems, Specialty Pharmacies,
+      Clinic Networks) with SCD Type 2 tracking for segment, region, and DEA license tier changes.
+    columns:
+      customer_sk: "BIGINT PK - Surrogate key for a specific historical version."
+      customer_id: "VARCHAR - Natural account ID."
+      customer_name: "VARCHAR - Legal commercial account name."
+      segment: "VARCHAR - Wholesaler, National Wholesaler, Hospital System, Specialty Pharmacy, Clinic Network."
+      region: "VARCHAR - US sales geography (Northeast, Midwest, South, West, East)."
+      dea_license_tier: "VARCHAR - DEA controlled substance schedule classification."
+      effective_from: "TIMESTAMPTZ - Version start timestamp."
+      effective_to: "TIMESTAMPTZ - Version end timestamp (9999-12-31 for current rows)."
+      is_current: "BOOLEAN - TRUE if active version."
+      record_hash: "VARCHAR - SHA-256 hash of tracked attributes."
+
+  analytics_dw.dim_product:
+    grain: One row per pharmaceutical SKU version (product_id + effective_from).
+    scd_type: "Type 2"
+    cluster_by: "(therapeutic_area, product_id)"
+    description: >
+      Pharmaceutical product catalog with NDC code, therapeutic area, dosage form,
+      and SCD Type 2 Wholesale Acquisition Cost (WAC) price history.
+    columns:
+      product_sk: "BIGINT PK - Surrogate key."
+      product_id: "VARCHAR - Internal SKU identifier."
+      ndc_code: "VARCHAR - FDA 11-digit National Drug Code (null NDCs are quarantined)."
+      product_name: "VARCHAR - Branded drug name and strength."
+      therapeutic_area: "VARCHAR - Oncology, Immunology, Rare Disease, Cardiology, Neurology."
+      dosage_form: "VARCHAR - IV Infusion, Auto-Injector, Oral Tablet, Subcutaneous, etc."
+      unit_wac_price: "DECIMAL(12,2) - Wholesale Acquisition Cost per unit."
+      effective_from: "TIMESTAMPTZ - Version start timestamp."
+      effective_to: "TIMESTAMPTZ - Version end timestamp."
+      is_current: "BOOLEAN - TRUE if current price/attribute version."
+
+  analytics_dw.dim_date:
+    grain: One row per calendar day (2026-01-01 to 2026-12-31).
+    description: Standard conformed calendar and fiscal-quarter date dimension.
+    columns:
+      date_key: "INTEGER PK - YYYYMMDD integer key."
+      full_date: "DATE - Calendar date."
+      year: "INTEGER"
+      quarter: "INTEGER"
+      month: "INTEGER"
+      month_name: "VARCHAR"
+      fiscal_quarter: "VARCHAR - Format FY2026-Q3."
+      is_weekend: "BOOLEAN"
+
+  analytics_dw.vw_tableau_orders_mart:
+    grain: One row per commercial order, denormalized for Tableau BI consumption.
+    description: >
+      Pre-joined star-schema view backing data/bi_exports/tableau_orders_mart.csv
+      and Tableau Hyper/TDS extracts.
+
+  audit.audit_elt_runs:
+    grain: One row per ELT pipeline execution (run_id).
+    description: Tracks raw counts, loaded fact counts, DQ rejections, deduplication drops, and FK checks.
+
+  audit.audit_dq_rejections:
+    grain: One row per quarantined source record.
+    description: Stores invalid records rejected for null keys or negative quantities/amounts.
+
+elt_rules:
+  billing_deduplication:
+    title: "Duplicate Billing Row Filtering (EDI 810 Retransmissions)"
+    rule: >
+      Duplicate billing rows in raw_billing are filtered inside staging.stg_billing using
+      Snowflake/DuckDB windowing: QUALIFY ROW_NUMBER() OVER (PARTITION BY TRIM(order_id)
+      ORDER BY CAST(updated_at AS TIMESTAMPTZ) DESC, TRIM(billing_id) DESC) = 1.
+      This retains only the most recent billing revision per order_id so rebates and
+      net_order_revenue are never double-counted in fact_commercial_orders.
+  order_and_shipment_deduplication:
+    title: "Order and Shipment Deduplication"
+    rule: >
+      staging.stg_orders and staging.stg_shipments deduplicate on TRIM(order_id) ordered
+      by updated_at DESC using QUALIFY ROW_NUMBER() = 1.
+  null_key_and_dq_quarantine:
+    title: "Null Key & Metric Quarantine"
+    rule: >
+      Records with null/blank customer_id, product_id, ndc_code, order_id, billing_id, or
+      shipment_id—as well as orders with quantity <= 0 or gross_amount < 0—are routed to
+      audit.audit_dq_rejections with an explicit rejection_reason and raw JSON payload.
+  schema_drift_handling:
+    title: "Schema Drift Detection & Projection"
+    rule: >
+      Before loading raw CSVs, ELTWarehouseRunner validates canonical columns and logs any
+      unexpected drifted columns (such as legacy_promo_flag, erp_batch_note,
+      cold_chain_sensor_v2) in reconciliation_json while projecting canonical staging tables.
+  scd_type_2_tracking:
+    title: "SCD Type 2 Historical Versioning"
+    rule: >
+      dim_customer and dim_product compute effective_to via LEAD(updated_at) OVER
+      (PARTITION BY natural_key ORDER BY updated_at ASC) and join fact_commercial_orders
+      on order_date >= effective_from AND order_date < effective_to.
+
+kpis:
+  net_order_revenue:
+    name: "Net Order Revenue"
+    table: "analytics_dw.fact_commercial_orders"
+    formula: "SUM(net_order_revenue) -- where net_order_revenue = gross_amount - COALESCE(rebate_discount, 0)"
+    description: "Total recognized commercial pharma revenue net of contractual rebates."
+  gtn_discount_rate:
+    name: "Gross-to-Net (GTN) Discount Percentage"
+    table: "analytics_dw.fact_commercial_orders"
+    formula: "ROUND(SUM(rebate_discount) * 100.0 / NULLIF(SUM(gross_amount), 0), 2)"
+    description: "Percentage of gross WAC revenue eroded by wholesaler/PBM rebates."
+  otif_rate:
+    name: "On-Time In-Full (OTIF) Shipment Rate"
+    table: "analytics_dw.fact_commercial_orders"
+    formula: "ROUND(SUM(CASE WHEN is_on_time THEN 1 ELSE 0 END) * 100.0 / COUNT(*), 2)"
+    description: "Share of cold-chain shipments delivered within promised_days."
+  avg_lead_time_days:
+    name: "Average Cold-Chain Lead Time (Days)"
+    table: "analytics_dw.fact_commercial_orders"
+    formula: "ROUND(AVG(lead_time_days), 2)"
+    description: "Mean elapsed days from order_date to delivery_date."

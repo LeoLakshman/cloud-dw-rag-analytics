@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cloud-dw-rag-analytics"
+version = "1.0.0"
+description = "End-to-end cloud ELT pipeline (S3/ADLS -> Snowflake/DuckDB Star Schema -> Tableau) paired with a RAG Data Dictionary & SQL Assistant"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "duckdb>=1.1.3",
+    "pandas>=2.2.3",
+    "numpy>=1.26.4",
+    "PyYAML>=6.0.2",
+    "scikit-learn>=1.5.2",
+    "boto3>=1.35.0",
+    "azure-storage-file-datalake>=12.17.0",
+    "streamlit>=1.40.0",
+    "rich>=13.9.4",
+]
+
+[project.optional-dependencies]
+embeddings = ["sentence-transformers>=3.0.0"]
+llm = ["google-genai>=1.0.0", "openai>=1.50.0"]
+dev = ["pytest>=8.3.4", "pytest-cov>=6.0.0"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-v --tb=short"
