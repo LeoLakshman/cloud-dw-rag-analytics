@@ -1,6 +1,22 @@
 # Cloud Data Warehouse ELT & RAG Metadata SQL Assistant
 
-An end-to-end **cloud ELT pipeline** (**AWS S3 / Azure Data Lake Storage Gen2 -> Snowflake / DuckDB Dimensional Star Schema -> Tableau BI Dataset**) paired with a **Python Retrieval-Augmented Generation (RAG) Metadata & SQL Assistant** built with Streamlit, scikit-learn / sentence-transformers, and DuckDB SQL validation.
+[![Live Streamlit App](https://img.shields.io/badge/Live%20Streamlit%20App-Render-FF4B4B?style=for-the-badge&logo=streamlit&logoColor=white)](https://cloud-dw-rag-analytics.onrender.com)
+[![Snowflake DDL](https://img.shields.io/badge/Snowflake-Star%20Schema-29B5E8?style=for-the-badge&logo=snowflake&logoColor=white)](warehouse/snowflake_ddl.sql)
+[![DuckDB](https://img.shields.io/badge/DuckDB-Local%20ELT-FFF000?style=for-the-badge&logo=duckdb&logoColor=black)](warehouse/transform_elt.py)
+[![Multi-Cloud](https://img.shields.io/badge/AWS%20S3%20%7C%20Azure%20ADLS-Ingestion-FF9900?style=for-the-badge&logo=amazonaws&logoColor=white)](ingestion/cloud_loader.py)
+[![Pytest](https://img.shields.io/badge/Tests-5%20Passing-22C55E?style=for-the-badge&logo=pytest&logoColor=white)](#5-run-the-automated-pytest-suite)
+
+An end-to-end **cloud ELT pipeline** (**AWS S3 / Azure Data Lake Storage Gen2 → Snowflake / DuckDB Dimensional Star Schema → Tableau BI Dataset**) paired with a **Python Retrieval-Augmented Generation (RAG) Metadata & SQL Assistant** built with Streamlit, scikit-learn / sentence-transformers, and live DuckDB `EXPLAIN` SQL validation.
+
+---
+
+## Live Interactive Demo
+
+| Surface | Live URL | What to Try |
+| :--- | :--- | :--- |
+| **RAG SQL Assistant & BI Explorer** | https://cloud-dw-rag-analytics.onrender.com | Ask *"Which table tracks net order revenue and how are duplicate billing rows filtered?"*, inspect cosine-scored DDL/YAML citations, edit & run live SQL against DuckDB, and download `tableau_orders_mart.csv` |
+
+> **Note:** Hosted on Render Free Tier — if idle for 15+ minutes, the initial load takes ~30–60s while the container wakes up and runs `run_pipeline.py --local-mode`.
 
 ---
 
@@ -103,8 +119,8 @@ cloud-dw-rag-analytics/
 │   ├── test_ingestion.py               # Synthetic DQ edge cases & local/mocked S3/ADLS connectors
 │   ├── test_elt_warehouse.py           # Deduplication, SCD2, reconciliation, FK checks & BI exports
 │   └── test_rag_assistant.py           # Retrieval relevance, DuckDB SQL validation & guardrails
-├── data/                               # Generated raw CSVs, simulated lakes, DuckDB, BI & RAG index
-├── .env.example
+├── render.yaml                         # One-click Render Blueprint deployment
+├── Dockerfile                          # Container image running ELT bootstrap + Streamlit UI
 ├── pyproject.toml
 └── requirements.txt
 ```
@@ -128,38 +144,15 @@ pip install -r requirements.txt
 python run_pipeline.py --local-mode
 ```
 
-Expected pipeline output:
-
-```text
-                Cloud ELT & Star-Schema Reconciliation                 
-┏━━━━━━━━━━━━━━┳━━━━━━━━━━┳━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━┓
-┃ Source Table ┃ Raw Rows ┃ DQ Rejected ┃ Dedup Dropped ┃ Staged Rows ┃
-┡━━━━━━━━━━━━━━╇━━━━━━━━━━╇━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━┩
-│ customers    │       19 │           1 │             1 │          17 │
-│ products     │       12 │           1 │             0 │          11 │
-│ orders       │      204 │           3 │             1 │         200 │
-│ billing      │      221 │           1 │            20 │         200 │
-│ shipments    │      200 │           0 │             0 │         200 │
-└──────────────┴──────────┴─────────────┴───────────────┴─────────────┘
-```
-
 ### 3. Launch the Streamlit RAG & SQL Assistant
 
 ```bash
 streamlit run app.py
 ```
 
-Try asking:
-- *"Which table tracks net order revenue and how are duplicate billing rows filtered?"*
-- *"What is our Gross-to-Net (GTN) discount percentage by therapeutic area?"*
-- *"Which records were quarantined in audit_dq_rejections?"*
-- *"How is SCD Type 2 tracked on dim_customer?"*
-
 ### 4. One-Click Deploy to Render (`render.yaml` Blueprint)
 
-1. Connect this repository on the [Render Dashboard](https://dashboard.render.com/blueprints) and click **New Blueprint Instance**.
-2. Render builds the container from `Dockerfile`, runs `python run_pipeline.py --local-mode` on startup to populate DuckDB + Tableau exports + the TF-IDF RAG index, and exposes the Streamlit UI on `$PORT`.
-3. *(Optional)* Add `GEMINI_API_KEY` or `OPENAI_API_KEY` in Render environment variables if you want LLM-synthesized SQL instead of the built-in schema-grounded synthesizer.
+Connect this repo on [Render Blueprints](https://dashboard.render.com/blueprints) — the [Dockerfile](Dockerfile) runs `python run_pipeline.py --local-mode` on startup and launches Streamlit on `$PORT`.
 
 ### 5. Run the Automated `pytest` Suite
 
@@ -171,7 +164,7 @@ pytest --cov=ingestion --cov=warehouse --cov=rag_assistant --cov-report=term-mis
 
 ## Interview Talking Points
 
-1. **Multi-Cloud Storage Abstraction:** `StorageConnector` cleanly decouples ingestion from cloud vendors (`AWSS3Connector` via `boto3`, `AzureADLSConnector` via `azure-storage-file-datalake`, and `LocalLandingConnector` for zero-cost local CI/testing).
-2. **Snowflake-Compatible DuckDB ELT:** `warehouse/transform_elt.py` mirrors Snowflake SQL idioms (`QUALIFY ROW_NUMBER()`, `LEAD()` SCD Type 2 windowing, `CLUSTER BY` DDL) in an embedded DuckDB engine—enabling deterministic local integration tests without burning Snowflake compute credits.
+1. **Multi-Cloud Storage Abstraction:** `StorageConnector` decouples ingestion from cloud vendors (`AWSS3Connector` via `boto3`, `AzureADLSConnector` via `azure-storage-file-datalake`, and `LocalLandingConnector` for zero-cost local CI/testing).
+2. **Snowflake-Compatible DuckDB ELT:** `warehouse/transform_elt.py` mirrors Snowflake SQL idioms (`QUALIFY ROW_NUMBER()`, `LEAD()` SCD Type 2 windowing, `CLUSTER BY` DDL) in an embedded DuckDB engine for deterministic local integration testing.
 3. **Observability & Data Quality Guarantees:** Every ELT execution logs raw counts, quarantined records (`audit.audit_dq_rejections`), deduplicated drops, schema drift columns, and zero-orphan foreign-key checks into `audit.audit_elt_runs`.
 4. **Grounded RAG SQL Assistant with Guardrails:** Metadata chunks are indexed directly from the authoritative DDL, YAML data dictionary, and ELT transformation source code. Every generated query is checked for read-only `SELECT`/`WITH` compliance and validated with DuckDB `EXPLAIN` before returning results.
