@@ -168,3 +168,9 @@ pytest --cov=ingestion --cov=warehouse --cov=rag_assistant --cov-report=term-mis
 2. **Snowflake-Compatible DuckDB ELT:** `warehouse/transform_elt.py` mirrors Snowflake SQL idioms (`QUALIFY ROW_NUMBER()`, `LEAD()` SCD Type 2 windowing, `CLUSTER BY` DDL) in an embedded DuckDB engine for deterministic local integration testing.
 3. **Observability & Data Quality Guarantees:** Every ELT execution logs raw counts, quarantined records (`audit.audit_dq_rejections`), deduplicated drops, schema drift columns, and zero-orphan foreign-key checks into `audit.audit_elt_runs`.
 4. **Grounded RAG SQL Assistant with Guardrails:** Metadata chunks are indexed directly from the authoritative DDL, YAML data dictionary, and ELT transformation source code. Every generated query is checked for read-only `SELECT`/`WITH` compliance and validated with DuckDB `EXPLAIN` before returning results.
+
+---
+
+<!-- repo-gardener:start -->
+<sub>Automated hygiene check by **repo-gardener** · Last verified: 2026-12-23 06:23 UTC · Markdown docs audited: 1 · Checks passed: 5/5</sub>
+<!-- repo-gardener:end -->
