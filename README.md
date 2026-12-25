@@ -172,5 +172,5 @@ pytest --cov=ingestion --cov=warehouse --cov=rag_assistant --cov-report=term-mis
 <!-- repo-gardener:start -->
 ---
 
-<sub>Automated hygiene check by **repo-gardener** · Last verified: 2026-12-23 14:21 UTC · Markdown docs audited: 1 · Checks passed: 5/5</sub>
+<sub>Automated hygiene check by **repo-gardener** · Last verified: 2026-12-25 16:17 UTC · Markdown docs audited: 1 · Checks passed: 5/5</sub>
 <!-- repo-gardener:end -->
